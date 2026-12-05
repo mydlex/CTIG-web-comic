@@ -1,0 +1,9 @@
+services:
+  web-comic:
+    # Replace <your-github-username>/<your-repo-name> with your lowercase GitHub repo path
+    image: ghcr.io/<your-github-username>/<your-repo-name>:latest
+    container_name: legend-of-maleu-comic
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    mem_limit: 64m

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>The Legend of Maleu — Interactive Comic Book</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Ambient Wayang Kulit Lantern Backdrop -->
+      <div class="ambient-backdrop" aria-hidden="true">
+        <div class="ambient-glow"></div>
+        <div class="ambient-vignette"></div>
+      </div>
+
+      <!-- Top Floating Navigation Bar -->
+      <header class="top-bar">
+        <div class="top-bar__left">
+          <button
+            id="btn-chapters"
+            class="icon-pill"
+            type="button"
+            aria-label="Open Chapter Menu"
+            aria-expanded="false"
+            aria-controls="chapter-drawer"
+            title="Chapters (C)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            <span class="pill-label">Chapters</span>
+          </button>
+
+          <div class="brand-block">
+            <button id="btn-home" class="brand-title" type="button" title="Go to Front Cover (Home)">
+              The Legend of Maleu
+            </button>
+            <span id="current-chapter-badge" class="chapter-badge">
+              <span class="chapter-badge__dot" id="current-chapter-dot"></span>
+              <span id="current-chapter-text">Front Cover</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="top-bar__right">
+          <div class="zoom-group" role="group" aria-label="Zoom controls">
+            <button id="btn-zoom-out" class="icon-btn" type="button" title="Zoom Out (-)" aria-label="Zoom Out">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35M8 11h6" />
+              </svg>
+            </button>
+            <button id="btn-zoom-reset" class="zoom-readout" type="button" title="Reset Zoom (0)">100%</button>
+            <button id="btn-zoom-in" class="icon-btn" type="button" title="Zoom In (+)" aria-label="Zoom In">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35M11 8v6M8 11h6" />
+              </svg>
+            </button>
+          </div>
+
+          <button id="btn-sound" class="icon-btn" type="button" title="Toggle Page Turn Sound (M)" aria-label="Toggle Page Turn Sound" aria-pressed="true">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+
+          <button id="btn-fullscreen" class="icon-btn" type="button" title="Fullscreen (F)" aria-label="Toggle Fullscreen">
+            <svg id="icon-fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+            </svg>
+            <svg id="icon-fs-exit" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+            </svg>
+          </button>
+
+          <a
+            id="btn-download-pdf"
+            class="download-btn"
+            href="./Comic1.pdf"
+            download="The-Legend-of-Maleu.pdf"
+            title="Download full Comic PDF (47 MB)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Download PDF</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Drawer Backdrop -->
+      <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+
+      <!-- Slide-Out Chapter & Pages Menu Drawer -->
+      <aside id="chapter-drawer" class="chapter-drawer" aria-label="Chapter Navigation" aria-hidden="true">
+        <div class="drawer-header">
+          <div>
+            <p class="drawer-eyebrow">Table of Contents</p>
+            <h2 class="drawer-title">The Legend of Maleu</h2>
+          </div>
+          <button id="btn-close-drawer" class="icon-btn" type="button" aria-label="Close Chapter Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="drawer-tabs" role="tablist" aria-label="Menu view">
+          <button id="tab-chapters" class="drawer-tab is-active" role="tab" aria-selected="true" type="button">
+            Chapters
+          </button>
+          <button id="tab-pages" class="drawer-tab" role="tab" aria-selected="false" type="button">
+            All Pages (28)
+          </button>
+        </div>
+
+        <div id="panel-chapters" class="drawer-body" role="tabpanel" aria-labelledby="tab-chapters">
+          <ul id="chapter-list" class="chapter-list"></ul>
+        </div>
+
+        <div id="panel-pages" class="drawer-body hidden" role="tabpanel" aria-labelledby="tab-pages">
+          <div id="page-grid" class="page-grid"></div>
+        </div>
+
+        <div class="drawer-footer">
+          <a class="drawer-download" href="./Comic1.pdf" download="The-Legend-of-Maleu.pdf">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Download Full Comic (PDF)</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Book Stage -->
+      <main id="stage-viewport" class="stage-viewport">
+        <!-- Side Quick-Turn Buttons -->
+        <button id="btn-prev-side" class="side-nav side-nav--prev" type="button" aria-label="Previous Page" title="Previous Page (Left Arrow)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+
+        <button id="btn-next-side" class="side-nav side-nav--next" type="button" aria-label="Next Page" title="Next Page (Right Arrow)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
+
+        <!-- Zoom & Pan Wrapper -->
+        <div id="zoom-layer" class="zoom-layer">
+          <!-- Centering Wrapper (shifts single Front Cover or Back Cover dead-center) -->
+          <div id="book-wrapper" class="book-wrapper is-cover">
+            <!-- Realistic Book Desk Shadow -->
+            <div id="book-shadow" class="book-shadow" aria-hidden="true"></div>
+
+            <!-- Dynamic Stacked Paper Edges (Left & Right) -->
+            <div id="stack-left" class="page-stack page-stack--left" aria-hidden="true"></div>
+            <div id="stack-right" class="page-stack page-stack--right" aria-hidden="true"></div>
+
+            <!-- Interactive PageFlip Root -->
+            <div id="flipbook" class="flipbook"></div>
+          </div>
+        </div>
+
+        <!-- Subtle Cover Prompt (only shown on Front Cover) -->
+        <div id="cover-hint" class="cover-hint" aria-live="polite">
+          <span class="cover-hint__pulse" aria-hidden="true"></span>
+          <span>Click or drag the corner to open the book</span>
+        </div>
+
+        <!-- Zoom Hint Toast -->
+        <div id="zoom-hint" class="zoom-hint hidden">
+          Drag to pan · Press <kbd>0</kbd> or double-click to reset zoom
+        </div>
+      </main>
+
+      <!-- Bottom Floating Scrubber & Controls -->
+      <footer class="bottom-bar">
+        <div class="bottom-bar__inner">
+          <button id="btn-prev" class="nav-btn" type="button" aria-label="Previous spread" title="Previous (←)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+            <span>Prev</span>
+          </button>
+
+          <div class="scrubber-wrap">
+            <div class="scrubber-meta">
+              <span id="page-indicator" class="page-indicator">Front Cover</span>
+              <span id="spread-progress" class="spread-progress">1 / 30</span>
+            </div>
+            <div class="scrubber-track-box">
+              <input
+                id="page-scrubber"
+                class="page-scrubber"
+                type="range"
+                min="0"
+                max="15"
+                step="1"
+                value="0"
+                aria-label="Jump to spread"
+              />
+              <div id="scrubber-markers" class="scrubber-markers" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <button id="btn-next" class="nav-btn nav-btn--primary" type="button" aria-label="Next spread" title="Next (→)">
+            <span id="btn-next-label">Open Book</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
