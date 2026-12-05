@@ -103,12 +103,19 @@ body {
   background: linear-gradient(180deg, rgba(16, 12, 9, 0.92) 0%, rgba(16, 12, 9, 0.68) 78%, transparent 100%);
 }
 
-.top-bar__left,
-.top-bar__right {
+.top-bar__left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.top-bar__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .icon-pill {
@@ -155,7 +162,7 @@ body {
 .brand-title {
   background: none;
   border: none;
-  padding: 4px 6px;
+  padding: 4px 4px;
   color: var(--gold);
   font-family: var(--font-display);
   font-size: 1.08rem;
@@ -163,6 +170,9 @@ body {
   letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
   text-shadow: 0 2px 12px rgba(244, 197, 91, 0.2);
   transition: opacity 0.2s ease;
 }
@@ -282,6 +292,44 @@ body {
 
 .audio-toggle:active {
   transform: scale(0.96);
+}
+
+.bgm-volume {
+  width: 68px;
+  height: 4px;
+  margin: 0 6px 0 2px;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background: rgba(246, 236, 217, 0.16);
+  outline: none;
+  cursor: pointer;
+}
+
+.bgm-volume::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 1.5px solid #1b140e;
+  box-shadow: 0 0 6px rgba(244, 197, 91, 0.55);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.bgm-volume::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.bgm-volume::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 1.5px solid #1b140e;
+  box-shadow: 0 0 6px rgba(244, 197, 91, 0.55);
+  cursor: pointer;
 }
 
 .icon-btn {
@@ -1097,6 +1145,109 @@ body {
 }
 
 /* ==========================================================================
+   Dedicated Single-Page Mobile E-Book Reader
+   ========================================================================== */
+.mobile-reader {
+  position: relative;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #17120e;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.mobile-reader__slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mobile-reader__slot--under {
+  z-index: 1;
+}
+
+.mobile-reader__under-shadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.55) 0%,
+    rgba(0, 0, 0, 0.24) 36%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.mobile-reader__slot--active {
+  z-index: 3;
+  will-change: clip-path, transform;
+}
+
+.mobile-reader__curl-edge {
+  position: absolute;
+  top: -4%;
+  bottom: -4%;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(25, 18, 12, 0.22) 22%,
+    rgba(250, 244, 232, 0.94) 54%,
+    rgba(235, 224, 204, 0.88) 78%,
+    rgba(95, 76, 56, 0.42) 95%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  box-shadow: -6px 0 18px rgba(0, 0, 0, 0.34);
+  transform-origin: center center;
+}
+
+/* Subtle bottom-left and bottom-right corner cues showing both sides flip */
+.mobile-reader__corner-cue {
+  position: absolute;
+  bottom: 0;
+  width: 28px;
+  height: 28px;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.mobile-reader__corner-cue.is-visible {
+  opacity: 0.72;
+}
+
+.mobile-reader__corner-cue--right {
+  right: 0;
+  background: linear-gradient(
+    315deg,
+    rgba(20, 14, 9, 0.38) 0%,
+    rgba(244, 197, 91, 0.28) 44%,
+    rgba(255, 250, 240, 0.55) 48%,
+    transparent 52%
+  );
+}
+
+.mobile-reader__corner-cue--left {
+  left: 0;
+  background: linear-gradient(
+    45deg,
+    rgba(20, 14, 9, 0.38) 0%,
+    rgba(244, 197, 91, 0.28) 44%,
+    rgba(255, 250, 240, 0.55) 48%,
+    transparent 52%
+  );
+}
+
+/* ==========================================================================
    Side Floating Navigation Arrows & Hints
    ========================================================================== */
 .side-nav {
@@ -1404,11 +1555,19 @@ body {
 
 @media (max-width: 600px) {
   .top-bar {
-    padding: 0 12px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .top-bar__left,
+  .top-bar__right {
+    gap: 6px;
   }
 
   .brand-title {
-    font-size: 0.94rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+    padding: 2px;
   }
 
   .pill-label,
@@ -1418,12 +1577,25 @@ body {
   }
 
   .audio-toggle {
-    padding: 0 9px;
+    height: 30px;
+    padding: 0 6px;
+  }
+
+  .bgm-volume {
+    width: 40px;
+    margin: 0 3px 0 1px;
+  }
+
+  #btn-fullscreen {
+    display: none;
   }
 
   .icon-pill,
   .download-btn {
-    padding: 0 11px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
   }
 
   .bottom-bar {

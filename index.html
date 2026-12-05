@@ -70,7 +70,7 @@
               id="btn-music"
               class="audio-toggle is-active"
               type="button"
-              title="Toggle Background Music (B)"
+              title="Mute Background Music (B)"
               aria-label="Toggle Background Music"
               aria-pressed="true"
             >
@@ -88,13 +88,25 @@
               <span class="audio-toggle__label">Music</span>
             </button>
 
+            <input
+              id="bgm-volume"
+              class="bgm-volume"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="36"
+              title="Background Music Volume"
+              aria-label="Background Music Volume"
+            />
+
             <span class="audio-divider" aria-hidden="true"></span>
 
             <button
               id="btn-sound"
               class="audio-toggle is-active"
               type="button"
-              title="Toggle Page Flip SFX (M)"
+              title="Mute Page Flip SFX (M)"
               aria-label="Toggle Page Flip Sound Effects"
               aria-pressed="true"
             >

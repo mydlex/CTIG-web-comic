@@ -221,6 +221,39 @@ export function getChapterForPage(pageIndex) {
 }
 
 /**
+ * Find the active chapter for a single-page mobile index
+ */
+export function getChapterForSinglePage(pageIndex) {
+  if (pageIndex === 0) return CHAPTERS[0];
+  if (pageIndex === 3 || pageIndex === 4) {
+    return CHAPTERS.find((c) => c.id === 'lore') ?? CHAPTERS[1];
+  }
+  let active = CHAPTERS[0];
+  for (const ch of CHAPTERS) {
+    if (ch.id === 'lore') continue;
+    if (ch.pageIndex <= pageIndex) {
+      active = ch;
+    }
+  }
+  return active;
+}
+
+/**
+ * Friendly human-readable single-page label (for mobile reader)
+ */
+export function formatSinglePageLabel(pageIndex) {
+  const page = BOOK_PAGES[pageIndex];
+  if (!page) return '';
+  if (page.kind === 'cover') return 'Front Cover';
+  if (page.kind === 'back-cover') return 'Back Cover';
+  if (page.kind === 'inside-back') return 'Fin · Colophon';
+  if (page.pdfPage === 4) return 'Realm of Maleu · Map (Left)';
+  if (page.pdfPage === 5) return 'Realm of Maleu · Map (Right)';
+  if (page.pdfPage === 28) return 'Page 26 (The End)';
+  return page.label;
+}
+
+/**
  * Friendly human-readable spread label
  */
 export function formatSpreadLabel(pageIndex) {

@@ -4,25 +4,28 @@ import {
   BOOK_PAGES,
   CHAPTERS,
   TOTAL_SPREADS,
+  formatSinglePageLabel,
   formatSpreadLabel,
   getChapterForPage,
+  getChapterForSinglePage,
   pageIndexToSpread,
   spreadToPageIndex,
 } from './chapters.js';
 import { bgmPlayer, paperSound } from './audio.js';
+import { MobileSinglePageReader } from './mobileReader.js';
 
 // Exact A4 portrait aspect ratio of Comic1.pdf (595.32 x 841.92)
 const PAGE_ASPECT = 595.32 / 841.92;
-const PORTRAIT_BREAKPOINT = 760;
+const MOBILE_BREAKPOINT = 760;
 
 // DOM references
 const stageViewport = document.getElementById('stage-viewport');
 const zoomLayer = document.getElementById('zoom-layer');
 const bookWrapper = document.getElementById('book-wrapper');
-const flipbookMount = document.getElementById('flipbook');
 const stackLeft = document.getElementById('stack-left');
 const stackRight = document.getElementById('stack-right');
 const coverHint = document.getElementById('cover-hint');
+const coverHintText = coverHint.querySelector('span:last-child');
 const zoomHint = document.getElementById('zoom-hint');
 
 const btnChapters = document.getElementById('btn-chapters');
@@ -57,6 +60,7 @@ const btnZoomReset = document.getElementById('btn-zoom-reset');
 const btnMusic = document.getElementById('btn-music');
 const iconMusicOn = document.getElementById('icon-music-on');
 const iconMusicOff = document.getElementById('icon-music-off');
+const bgmVolumeSlider = document.getElementById('bgm-volume');
 
 const btnSound = document.getElementById('btn-sound');
 const iconSoundOn = document.getElementById('icon-sound-on');
@@ -68,8 +72,10 @@ const iconFsExit = document.getElementById('icon-fs-exit');
 
 // Application State
 let pageFlip = null;
+let mobileReader = null;
 let currentPageIndex = 0;
-let isPortraitMode = false;
+let isMobileMode = false;
+let sfxPlayedForFlip = false;
 let isDrawerOpen = false;
 let zoomScale = 1;
 let panX = 0;
@@ -82,87 +88,78 @@ let panOriginY = 0;
 let resizeTimer = null;
 
 /**
- * Create the 30 physical page elements inside a fresh container
+ * Create a single physical comic page DOM element (shared by both Desktop & Mobile modes)
  */
-function buildBookPagesDOM(container) {
-  container.innerHTML = '';
-  const elements = [];
+function createPageElement(p, includeSideGutter = true) {
+  const pageEl = document.createElement('div');
+  const sideClass =
+    includeSideGutter && p.index > 0 && p.index < BOOK_PAGES.length - 1
+      ? p.index % 2 === 1
+        ? ' book-page--left'
+        : ' book-page--right'
+      : '';
+  pageEl.className = `book-page book-page--${p.kind}${sideClass}`;
+  pageEl.dataset.density = 'soft';
+  pageEl.dataset.pageIndex = String(p.index);
 
-  for (const p of BOOK_PAGES) {
-    const pageEl = document.createElement('div');
-    const sideClass =
-      p.index > 0 && p.index < BOOK_PAGES.length - 1
-        ? p.index % 2 === 1
-          ? ' book-page--left'
-          : ' book-page--right'
-        : '';
-    pageEl.className = `book-page book-page--${p.kind}${sideClass}`;
-    // Soft density on ALL pages ensures authentic diagonal paper curl even on Cover!
-    pageEl.dataset.density = 'soft';
-    pageEl.dataset.pageIndex = String(p.index);
-
-    if (p.src) {
-      const img = document.createElement('img');
-      img.src = p.src;
-      img.alt = p.alt;
-      img.decoding = 'async';
-      img.loading = p.index < 6 ? 'eager' : 'lazy';
-      img.draggable = false;
-      pageEl.appendChild(img);
-    } else if (p.kind === 'inside-back') {
-      pageEl.innerHTML = `
-        <div class="colophon-card">
+  if (p.src) {
+    const img = document.createElement('img');
+    img.src = p.src;
+    img.alt = p.alt;
+    img.decoding = 'async';
+    img.loading = p.index < 6 ? 'eager' : 'lazy';
+    img.draggable = false;
+    pageEl.appendChild(img);
+  } else if (p.kind === 'inside-back') {
+    pageEl.innerHTML = `
+      <div class="colophon-card">
+        <div class="colophon-emblems" aria-hidden="true">
+          <span class="emblem-gem emblem-gem--ruby"></span>
+          <span class="emblem-gem emblem-gem--amethyst"></span>
+          <span class="emblem-gem emblem-gem--emerald"></span>
+        </div>
+        <p class="colophon-kicker">Fin · End of Comic</p>
+        <h3 class="colophon-title">The Legend of Maleu</h3>
+        <div class="colophon-divider"></div>
+        <p class="colophon-quote">
+          “No longer divided by borders, they grew up as neighbours, sharing their lives and adventures for many years to come.”
+        </p>
+        <div class="colophon-values">
+          <span class="colophon-pill">Xiao · Care</span>
+          <span class="colophon-pill">Dharma · Forgiveness</span>
+          <span class="colophon-pill">Tanggungjawab · Responsibility</span>
+        </div>
+      </div>
+    `;
+  } else if (p.kind === 'back-cover') {
+    pageEl.innerHTML = `
+      <div class="back-cover-frame">
+        <div class="back-cover-eyebrow">Three Tribes · One Sky</div>
+        <div class="back-cover-center">
           <div class="colophon-emblems" aria-hidden="true">
             <span class="emblem-gem emblem-gem--ruby"></span>
             <span class="emblem-gem emblem-gem--amethyst"></span>
             <span class="emblem-gem emblem-gem--emerald"></span>
           </div>
-          <p class="colophon-kicker">Fin · End of Comic</p>
-          <h3 class="colophon-title">The Legend of Maleu</h3>
-          <div class="colophon-divider"></div>
-          <p class="colophon-quote">
-            “No longer divided by borders, they grew up as neighbours, sharing their lives and adventures for many years to come.”
+          <h2 class="back-cover-title">THE LEGEND OF MALEU</h2>
+          <p class="back-cover-blurb">
+            Thank you for reading the tale of Ameh, Muthu, and Hong across the Realm of Maleu.
           </p>
-          <div class="colophon-values">
-            <span class="colophon-pill">Xiao · Care</span>
-            <span class="colophon-pill">Dharma · Forgiveness</span>
-            <span class="colophon-pill">Tanggungjawab · Responsibility</span>
+          <div class="back-cover-actions">
+            <button type="button" class="back-action-btn back-action-btn--gold" data-action="restart">
+              Read Again from Cover
+            </button>
+            <a class="back-action-btn back-action-btn--ghost" href="./Comic1.pdf" download="The-Legend-of-Maleu.pdf">
+              Download Full PDF
+            </a>
           </div>
         </div>
-      `;
-    } else if (p.kind === 'back-cover') {
-      pageEl.innerHTML = `
-        <div class="back-cover-frame">
-          <div class="back-cover-eyebrow">Three Tribes · One Sky</div>
-          <div class="back-cover-center">
-            <div class="colophon-emblems" aria-hidden="true">
-              <span class="emblem-gem emblem-gem--ruby"></span>
-              <span class="emblem-gem emblem-gem--amethyst"></span>
-              <span class="emblem-gem emblem-gem--emerald"></span>
-            </div>
-            <h2 class="back-cover-title">THE LEGEND OF MALEU</h2>
-            <p class="back-cover-blurb">
-              Thank you for reading the tale of Ameh, Muthu, and Hong across the Realm of Maleu.
-            </p>
-            <div class="back-cover-actions">
-              <button type="button" class="back-action-btn back-action-btn--gold" data-action="restart">
-                Read Again from Cover
-              </button>
-              <a class="back-action-btn back-action-btn--ghost" href="./Comic1.pdf" download="The-Legend-of-Maleu.pdf">
-                Download Full PDF
-              </a>
-            </div>
-          </div>
-          <div class="back-cover-eyebrow">28-Page Graphic Novel</div>
-        </div>
-      `;
-    }
-
-    container.appendChild(pageEl);
-    elements.push(pageEl);
+        <div class="back-cover-eyebrow">28-Page Graphic Novel</div>
+      </div>
+    `;
   }
 
-  return elements;
+  return pageEl;
 }
 
 /**
@@ -170,20 +167,19 @@ function buildBookPagesDOM(container) {
  */
 function computePageDimensions() {
   const rect = stageViewport.getBoundingClientRect();
-  const isNarrow = window.innerWidth < PORTRAIT_BREAKPOINT;
+  const isNarrow = window.innerWidth < MOBILE_BREAKPOINT;
 
-  // Leave generous margin for side arrows, shadow, stacked paper edges, and cover hint pill
-  const padX = isNarrow ? 28 : 136;
-  const padY = isNarrow ? 44 : 74;
+  const padX = isNarrow ? 24 : 136;
+  const padY = isNarrow ? 56 : 74;
 
-  const availW = Math.max(260, rect.width - padX);
-  const availH = Math.max(320, rect.height - padY);
+  const availW = Math.max(240, rect.width - padX);
+  const availH = Math.max(300, rect.height - padY);
 
   let pageW;
   let pageH;
 
   if (isNarrow) {
-    // Single-page portrait fit
+    // Dedicated single-page mobile fit
     pageH = availH;
     pageW = pageH * PAGE_ASPECT;
     if (pageW > availW) {
@@ -203,14 +199,14 @@ function computePageDimensions() {
   return {
     width: Math.floor(pageW),
     height: Math.floor(pageH),
-    portrait: isNarrow,
+    mobile: isNarrow,
   };
 }
 
 /**
- * Initialize or re-initialize StPageFlip preserving currentPageIndex
+ * Destroy whichever reader instance is currently active
  */
-function initFlipbook(startPage = 0) {
+function destroyActiveReader() {
   if (pageFlip) {
     try {
       pageFlip.destroy();
@@ -219,8 +215,16 @@ function initFlipbook(startPage = 0) {
     }
     pageFlip = null;
   }
+  if (mobileReader) {
+    mobileReader.destroy();
+    mobileReader = null;
+  }
+}
 
-  // Recreate mount cleanly because PageFlip.destroy() removes the root block
+/**
+ * Ensure a fresh #flipbook mount element exists inside #book-wrapper
+ */
+function ensureMount() {
   let mount = document.getElementById('flipbook');
   if (!mount) {
     mount = document.createElement('div');
@@ -228,12 +232,83 @@ function initFlipbook(startPage = 0) {
     mount.className = 'flipbook';
     bookWrapper.appendChild(mount);
   }
+  mount.innerHTML = '';
+  mount.className = 'flipbook';
+  mount.removeAttribute('style');
+  return mount;
+}
 
-  const { width, height, portrait } = computePageDimensions();
-  isPortraitMode = portrait;
-  bookWrapper.classList.toggle('is-portrait', portrait);
+/**
+ * Render chapter tick markers along the bottom scrubber (adapts to desktop spreads vs mobile pages)
+ */
+function renderScrubberMarkers() {
+  scrubberMarkers.innerHTML = '';
+  const maxVal = isMobileMode && mobileReader ? mobileReader.getTotalCount() - 1 : TOTAL_SPREADS - 1;
+  pageScrubber.max = String(Math.max(1, maxVal));
 
-  const pageEls = buildBookPagesDOM(mount);
+  for (const ch of CHAPTERS) {
+    if (ch.pageIndex === 0) continue;
+    let pos;
+    if (isMobileMode && mobileReader) {
+      pos = mobileReader._bookIndexToPos(ch.pageIndex);
+    } else {
+      pos = ch.spreadIndex;
+    }
+    const dot = document.createElement('span');
+    dot.className = 'scrubber-marker';
+    dot.style.left = `${(pos / Math.max(1, maxVal)) * 100}%`;
+    dot.style.background = ch.color;
+    dot.style.color = ch.color;
+    dot.title = `${ch.number}: ${ch.title}`;
+    scrubberMarkers.appendChild(dot);
+  }
+}
+
+/**
+ * Initialize either the dedicated Single-Page Mobile Reader or the Desktop 2-Page Book
+ */
+function initReader(startPage = 0) {
+  destroyActiveReader();
+
+  const mount = ensureMount();
+  const { width, height, mobile } = computePageDimensions();
+  isMobileMode = mobile;
+  bookWrapper.classList.toggle('is-portrait', mobile);
+
+  if (mobile) {
+    // Dedicated Single-Page Mobile E-Book Reader (flips from BOTH left and right sides)
+    bookWrapper.classList.remove('is-cover', 'is-back-cover');
+    stackLeft.style.width = '0px';
+    stackRight.style.width = '0px';
+
+    mobileReader = new MobileSinglePageReader(mount, {
+      pages: BOOK_PAGES,
+      buildPageElement: (p) => createPageElement(p, false),
+      startBookIndex: startPage,
+      width,
+      height,
+      onFlipSound: (isCover) => paperSound.playTurn(isCover),
+      onRestart: () => jumpToPage(0),
+      onPageChange: (bookIdx) => {
+        currentPageIndex = bookIdx;
+        syncUI(currentPageIndex);
+      },
+    });
+
+    currentPageIndex = mobileReader.getCurrentBookIndex();
+    renderScrubberMarkers();
+    syncUI(currentPageIndex);
+    return;
+  }
+
+  // Desktop 2-Page Spread Book with StPageFlip real diagonal page curl
+  const pageEls = BOOK_PAGES.map((p) => {
+    const el = createPageElement(p, true);
+    mount.appendChild(el);
+    return el;
+  });
+
+  sfxPlayedForFlip = false;
 
   pageFlip = new PageFlip(mount, {
     width,
@@ -242,7 +317,7 @@ function initFlipbook(startPage = 0) {
     startPage,
     drawShadow: true,
     flippingTime: 820,
-    usePortrait: portrait,
+    usePortrait: false,
     startZIndex: 2,
     autoSize: true,
     maxShadowOpacity: 0.56,
@@ -257,39 +332,50 @@ function initFlipbook(startPage = 0) {
 
   pageFlip.loadFromHTML(pageEls);
 
-  // Override PageCollection's default HARD density on front & back cover so
-  // EVEN the cover opens with real physical paper curl!
+  // Soft density on Front & Back Cover so EVEN the cover curls with real paper curl
   const firstPage = pageFlip.getPage(0);
   const lastPage = pageFlip.getPage(BOOK_PAGES.length - 1);
   if (firstPage) firstPage.setDensity('soft');
   if (lastPage) lastPage.setDensity('soft');
 
-  // Listen to flip events
+  // Fire SFX reliably on EVERY manual click, drag-release, button, or scrubber flip
   pageFlip.on('flip', (e) => {
+    const prevIndex = currentPageIndex;
     currentPageIndex = e.data;
+    if (!sfxPlayedForFlip) {
+      const isCoverTurn =
+        prevIndex === 0 ||
+        currentPageIndex === 0 ||
+        prevIndex >= BOOK_PAGES.length - 1 ||
+        currentPageIndex >= BOOK_PAGES.length - 1;
+      paperSound.playTurn(isCoverTurn);
+    }
+    sfxPlayedForFlip = false;
     syncUI(currentPageIndex);
   });
 
   pageFlip.on('changeState', (e) => {
     const state = e.data;
     if (state === 'flipping') {
-      paperSound.playTurn(currentPageIndex === 0 || currentPageIndex >= BOOK_PAGES.length - 1);
-      // Smoothly glide from single-cover center to two-page spread during cover flip
+      if (!sfxPlayedForFlip) {
+        paperSound.playTurn(currentPageIndex === 0 || currentPageIndex >= BOOK_PAGES.length - 1);
+        sfxPlayedForFlip = true;
+      }
       if (currentPageIndex === 0) {
         bookWrapper.classList.remove('is-cover');
       } else if (currentPageIndex >= BOOK_PAGES.length - 1) {
         bookWrapper.classList.remove('is-back-cover');
       }
     }
-    // Hide cover hint the instant the user starts interacting with the cover
     if (state === 'user_fold' || state === 'flipping') {
       coverHint.classList.add('is-hidden');
     } else if (state === 'read') {
+      sfxPlayedForFlip = false;
       syncUI(currentPageIndex);
     }
   });
 
-  // Wire back cover action button (event delegation since PageFlip clones nodes during flips)
+  // Back cover "Read Again" button via delegation
   mount.addEventListener('click', (ev) => {
     const restartBtn = ev.target.closest('[data-action="restart"]');
     if (restartBtn) {
@@ -299,23 +385,67 @@ function initFlipbook(startPage = 0) {
   });
 
   currentPageIndex = startPage;
+  renderScrubberMarkers();
   syncUI(currentPageIndex);
 }
 
 /**
- * Synchronize book centering, paper stacks, chapter highlights, scrubber, and controls
+ * Synchronize centering, stacks, chapter badges, scrubber, and controls for active mode
  */
 function syncUI(pageIndex) {
   const totalPages = BOOK_PAGES.length;
-  const spread = pageIndexToSpread(pageIndex);
   const isFrontCover = pageIndex === 0;
   const isBackCover = pageIndex >= totalPages - 1;
 
-  // 1. Center single-sided Front Cover or Back Cover smoothly
+  if (isMobileMode && mobileReader) {
+    bookWrapper.classList.remove('is-cover', 'is-back-cover');
+    stackLeft.style.width = '0px';
+    stackRight.style.width = '0px';
+
+    if (coverHintText) {
+      coverHintText.textContent = 'Tap or swipe left/right to turn pages';
+    }
+    coverHint.classList.toggle('is-hidden', !isFrontCover);
+
+    const activeChapter = getChapterForSinglePage(pageIndex);
+    currentChapterDot.style.background = activeChapter.color;
+    currentChapterDot.style.color = activeChapter.color;
+    currentChapterText.textContent =
+      activeChapter.id === 'cover'
+        ? 'Front Cover'
+        : `${activeChapter.number}: ${activeChapter.title}`;
+
+    document.querySelectorAll('.chapter-item').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.chapterId === activeChapter.id);
+    });
+
+    document.querySelectorAll('.page-thumb-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.pageIndex) === pageIndex);
+    });
+
+    const pos = mobileReader.getCurrentPos();
+    const total = mobileReader.getTotalCount();
+    pageIndicator.textContent = formatSinglePageLabel(pageIndex);
+    spreadProgress.textContent = `${pos + 1} / ${total}`;
+
+    pageScrubber.value = String(pos);
+    const pct = (pos / Math.max(1, total - 1)) * 100;
+    pageScrubber.style.background = `linear-gradient(90deg, var(--gold) 0%, var(--gold) ${pct}%, rgba(246, 236, 217, 0.14) ${pct}%)`;
+
+    btnPrev.disabled = pos <= 0;
+    btnPrevSide.disabled = pos <= 0;
+    btnNext.disabled = pos >= total - 1;
+    btnNextSide.disabled = pos >= total - 1;
+    btnNextLabel.textContent = isFrontCover ? 'Open Book' : 'Next';
+    return;
+  }
+
+  // Desktop 2-page spread sync
+  const spread = pageIndexToSpread(pageIndex);
+
   bookWrapper.classList.toggle('is-cover', isFrontCover);
   bookWrapper.classList.toggle('is-back-cover', isBackCover);
 
-  // 2. Dynamic physical stacked paper edges (shifts from right stack to left stack as you read!)
   const maxStack = 11;
   if (isFrontCover) {
     stackLeft.style.width = '0px';
@@ -331,10 +461,11 @@ function syncUI(pageIndex) {
     stackRight.style.width = `${rightW}px`;
   }
 
-  // 3. Cover prompt
+  if (coverHintText) {
+    coverHintText.textContent = 'Click or drag the corner to open the book';
+  }
   coverHint.classList.toggle('is-hidden', !isFrontCover);
 
-  // 4. Active chapter badge & drawer highlight
   const activeChapter = getChapterForPage(pageIndex);
   currentChapterDot.style.background = activeChapter.color;
   currentChapterDot.style.color = activeChapter.color;
@@ -347,7 +478,6 @@ function syncUI(pageIndex) {
     btn.classList.toggle('is-active', btn.dataset.chapterId === activeChapter.id);
   });
 
-  // Highlight active pages in the All Pages grid
   const visibleLeft = isFrontCover ? 0 : isBackCover ? 29 : spread * 2 - 1;
   const visibleRight = isFrontCover ? 0 : isBackCover ? 29 : spread * 2;
   document.querySelectorAll('.page-thumb-btn').forEach((btn) => {
@@ -355,7 +485,6 @@ function syncUI(pageIndex) {
     btn.classList.toggle('is-active', idx === visibleLeft || idx === visibleRight);
   });
 
-  // 5. Bottom scrubber & labels
   pageIndicator.textContent = formatSpreadLabel(pageIndex);
   spreadProgress.textContent = isFrontCover
     ? 'Cover · 28 Pages'
@@ -367,7 +496,6 @@ function syncUI(pageIndex) {
   const pct = (spread / (TOTAL_SPREADS - 1)) * 100;
   pageScrubber.style.background = `linear-gradient(90deg, var(--gold) 0%, var(--gold) ${pct}%, rgba(246, 236, 217, 0.14) ${pct}%)`;
 
-  // 6. Prev / Next button states
   btnPrev.disabled = isFrontCover;
   btnPrevSide.disabled = isFrontCover;
   btnNext.disabled = isBackCover;
@@ -376,19 +504,22 @@ function syncUI(pageIndex) {
 }
 
 /**
- * Jump smoothly with a real page-curl animation to any page index
+ * Jump smoothly to any book page index (works in both Desktop & Mobile modes)
  */
 function jumpToPage(targetPageIndex) {
-  if (!pageFlip) return;
   resetZoom();
-
   const clamped = Math.max(0, Math.min(BOOK_PAGES.length - 1, targetPageIndex));
+
+  if (isMobileMode && mobileReader) {
+    mobileReader.jumpToBookIndex(clamped);
+    return;
+  }
+
+  if (!pageFlip) return;
   const currentSpread = pageIndexToSpread(currentPageIndex);
   const targetSpread = pageIndexToSpread(clamped);
-
   if (currentSpread === targetSpread) return;
 
-  // If leaving cover, un-center slightly ahead so the flip glides smoothly into the two-page spread
   if (currentPageIndex === 0 && clamped > 0) {
     bookWrapper.classList.remove('is-cover');
   }
@@ -396,13 +527,18 @@ function jumpToPage(targetPageIndex) {
     bookWrapper.classList.remove('is-back-cover');
   }
 
+  sfxPlayedForFlip = true;
   paperSound.playTurn(clamped === 0 || currentPageIndex === 0);
   pageFlip.flip(clamped, 'bottom');
 }
 
 function flipForward() {
-  if (!pageFlip || currentPageIndex >= BOOK_PAGES.length - 1) return;
   resetZoom();
+  if (isMobileMode && mobileReader) {
+    mobileReader.flipNext();
+    return;
+  }
+  if (!pageFlip || currentPageIndex >= BOOK_PAGES.length - 1) return;
   if (currentPageIndex === 0) {
     bookWrapper.classList.remove('is-cover');
   }
@@ -410,8 +546,12 @@ function flipForward() {
 }
 
 function flipBackward() {
-  if (!pageFlip || currentPageIndex <= 0) return;
   resetZoom();
+  if (isMobileMode && mobileReader) {
+    mobileReader.flipPrev();
+    return;
+  }
+  if (!pageFlip || currentPageIndex <= 0) return;
   if (currentPageIndex >= BOOK_PAGES.length - 1) {
     bookWrapper.classList.remove('is-back-cover');
   }
@@ -419,10 +559,9 @@ function flipBackward() {
 }
 
 /**
- * Populate the Chapter Menu, All-Pages Grid, and Scrubber Chapter Markers
+ * Populate Chapter Menu & All-Pages Grid
  */
 function renderMenus() {
-  // Chapters list
   chapterListEl.innerHTML = '';
   for (const ch of CHAPTERS) {
     const li = document.createElement('li');
@@ -453,7 +592,6 @@ function renderMenus() {
     chapterListEl.appendChild(li);
   }
 
-  // All Pages thumbnail grid (PDF pages 1..28)
   pageGridEl.innerHTML = '';
   for (const p of BOOK_PAGES) {
     if (!p.thumb) continue;
@@ -470,19 +608,6 @@ function renderMenus() {
       closeDrawer();
     });
     pageGridEl.appendChild(btn);
-  }
-
-  // Chapter tick markers along the bottom scrubber
-  scrubberMarkers.innerHTML = '';
-  for (const ch of CHAPTERS) {
-    if (ch.spreadIndex === 0) continue;
-    const dot = document.createElement('span');
-    dot.className = 'scrubber-marker';
-    dot.style.left = `${(ch.spreadIndex / (TOTAL_SPREADS - 1)) * 100}%`;
-    dot.style.background = ch.color;
-    dot.style.color = ch.color;
-    dot.title = `${ch.number}: ${ch.title}`;
-    scrubberMarkers.appendChild(dot);
   }
 }
 
@@ -511,7 +636,7 @@ function toggleDrawer() {
 }
 
 /**
- * Zoom & Pan controls (when zoomed in, dragging pans the comic cleanly)
+ * Zoom & Pan controls
  */
 function applyZoomTransform() {
   zoomLayer.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${zoomScale})`;
@@ -521,7 +646,6 @@ function applyZoomTransform() {
   stageViewport.classList.toggle('is-zoomed', isZoomed);
   zoomHint.classList.toggle('hidden', !isZoomed);
 
-  // Prevent PageFlip from hijacking drag gestures while panning zoomed-in comic panels
   const flipMount = document.getElementById('flipbook');
   if (flipMount) {
     flipMount.style.pointerEvents = isZoomed ? 'none' : 'auto';
@@ -552,18 +676,20 @@ function resetZoom() {
  * Event Listeners
  */
 function bindEvents() {
-  // Navigation
   btnPrev.addEventListener('click', flipBackward);
   btnNext.addEventListener('click', flipForward);
   btnPrevSide.addEventListener('click', flipBackward);
   btnNextSide.addEventListener('click', flipForward);
   btnHome.addEventListener('click', () => jumpToPage(0));
 
-  // Scrubber
+  // Bottom scrubber (spreads on desktop, single pages on mobile)
   pageScrubber.addEventListener('input', (e) => {
-    const targetSpread = Number(e.target.value);
-    const targetPage = spreadToPageIndex(targetSpread);
-    jumpToPage(targetPage);
+    const val = Number(e.target.value);
+    if (isMobileMode && mobileReader) {
+      mobileReader.jumpToPos(val);
+    } else {
+      jumpToPage(spreadToPageIndex(val));
+    }
   });
 
   // Chapter Drawer
@@ -594,12 +720,10 @@ function bindEvents() {
   btnZoomOut.addEventListener('click', () => setZoom(zoomScale - 0.25));
   btnZoomReset.addEventListener('click', resetZoom);
 
-  // Double-click stage to reset zoom when zoomed in
   stageViewport.addEventListener('dblclick', () => {
     if (zoomScale > 1.01) resetZoom();
   });
 
-  // Panning while zoomed in
   stageViewport.addEventListener('pointerdown', (e) => {
     if (zoomScale <= 1.01) return;
     if (e.target.closest('button, a')) return;
@@ -627,7 +751,6 @@ function bindEvents() {
   stageViewport.addEventListener('pointerup', endPan);
   stageViewport.addEventListener('pointercancel', endPan);
 
-  // Wheel zoom with Ctrl/Meta
   stageViewport.addEventListener(
     'wheel',
     (e) => {
@@ -639,19 +762,28 @@ function bindEvents() {
     { passive: false }
   );
 
-  // Background Music toggle (independent of SFX)
-  const syncMusicButton = ({ enabled }) => {
+  // Background Music toggle + live Volume Slider (independent of SFX)
+  const syncMusicUI = ({ enabled, volume }) => {
+    const pct = Math.round((volume ?? 0) * 100);
     btnMusic.setAttribute('aria-pressed', String(enabled));
     btnMusic.classList.toggle('is-active', enabled);
-    btnMusic.title = enabled ? 'Mute Background Music (B)' : 'Unmute Background Music (B)';
+    btnMusic.title = enabled ? `Mute Background Music (${pct}%) (B)` : 'Unmute Background Music (B)';
     iconMusicOn.classList.toggle('hidden', !enabled);
     iconMusicOff.classList.toggle('hidden', enabled);
+
+    bgmVolumeSlider.value = String(pct);
+    bgmVolumeSlider.style.background = `linear-gradient(90deg, var(--gold) 0%, var(--gold) ${pct}%, rgba(246, 236, 217, 0.16) ${pct}%)`;
   };
 
-  bgmPlayer.init(syncMusicButton);
+  bgmPlayer.init(syncMusicUI);
 
   btnMusic.addEventListener('click', () => {
     bgmPlayer.toggle();
+  });
+
+  bgmVolumeSlider.addEventListener('input', (e) => {
+    const pct = Number(e.target.value);
+    bgmPlayer.setVolume(pct / 100);
   });
 
   // Page Flip SFX toggle (independent of Background Music)
@@ -742,12 +874,12 @@ function bindEvents() {
     }
   });
 
-  // Responsive rebuild on window resize (debounced, preserving exact page)
+  // Responsive rebuild on window resize (seamlessly switches Desktop <-> Mobile preserving current page)
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resetZoom();
-      initFlipbook(currentPageIndex);
+      initReader(currentPageIndex);
     }, 180);
   });
 }
@@ -755,4 +887,4 @@ function bindEvents() {
 // Boot the Comic Book Reader
 renderMenus();
 bindEvents();
-initFlipbook(0);
+initReader(0);
