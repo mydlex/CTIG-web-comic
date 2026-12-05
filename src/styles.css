@@ -225,6 +225,65 @@ body {
   color: var(--text-primary);
 }
 
+.audio-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(12px);
+}
+
+.audio-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(244, 197, 91, 0.14);
+  margin: 0 2px;
+}
+
+.audio-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, transform 0.14s ease;
+}
+
+.audio-toggle svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.audio-toggle.is-active {
+  color: var(--gold);
+  background: rgba(244, 197, 91, 0.1);
+}
+
+.audio-toggle:hover {
+  color: var(--text-primary);
+  background: rgba(244, 197, 91, 0.16);
+}
+
+.audio-toggle.is-active:hover {
+  color: var(--gold);
+  background: rgba(244, 197, 91, 0.2);
+}
+
+.audio-toggle:active {
+  transform: scale(0.96);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1353,8 +1412,13 @@ body {
   }
 
   .pill-label,
+  .audio-toggle__label,
   .download-btn span {
     display: none;
+  }
+
+  .audio-toggle {
+    padding: 0 9px;
   }
 
   .icon-pill,

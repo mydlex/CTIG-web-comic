@@ -9,7 +9,7 @@ import {
   pageIndexToSpread,
   spreadToPageIndex,
 } from './chapters.js';
-import { paperSound } from './audio.js';
+import { bgmPlayer, paperSound } from './audio.js';
 
 // Exact A4 portrait aspect ratio of Comic1.pdf (595.32 x 841.92)
 const PAGE_ASPECT = 595.32 / 841.92;
@@ -53,6 +53,10 @@ const btnNextSide = document.getElementById('btn-next-side');
 const btnZoomIn = document.getElementById('btn-zoom-in');
 const btnZoomOut = document.getElementById('btn-zoom-out');
 const btnZoomReset = document.getElementById('btn-zoom-reset');
+
+const btnMusic = document.getElementById('btn-music');
+const iconMusicOn = document.getElementById('icon-music-on');
+const iconMusicOff = document.getElementById('icon-music-off');
 
 const btnSound = document.getElementById('btn-sound');
 const iconSoundOn = document.getElementById('icon-sound-on');
@@ -635,11 +639,28 @@ function bindEvents() {
     { passive: false }
   );
 
-  // Sound toggle
+  // Background Music toggle (independent of SFX)
+  const syncMusicButton = ({ enabled }) => {
+    btnMusic.setAttribute('aria-pressed', String(enabled));
+    btnMusic.classList.toggle('is-active', enabled);
+    btnMusic.title = enabled ? 'Mute Background Music (B)' : 'Unmute Background Music (B)';
+    iconMusicOn.classList.toggle('hidden', !enabled);
+    iconMusicOff.classList.toggle('hidden', enabled);
+  };
+
+  bgmPlayer.init(syncMusicButton);
+
+  btnMusic.addEventListener('click', () => {
+    bgmPlayer.toggle();
+  });
+
+  // Page Flip SFX toggle (independent of Background Music)
   btnSound.addEventListener('click', () => {
     const next = !paperSound.isEnabled();
     paperSound.setEnabled(next);
     btnSound.setAttribute('aria-pressed', String(next));
+    btnSound.classList.toggle('is-active', next);
+    btnSound.title = next ? 'Mute Page Flip SFX (M)' : 'Unmute Page Flip SFX (M)';
     iconSoundOn.classList.toggle('hidden', !next);
     iconSoundOff.classList.toggle('hidden', next);
   });
@@ -703,6 +724,10 @@ function bindEvents() {
       case '0':
         e.preventDefault();
         resetZoom();
+        break;
+      case 'b':
+      case 'B':
+        btnMusic.click();
         break;
       case 'm':
       case 'M':

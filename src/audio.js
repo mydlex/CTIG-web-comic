@@ -1,6 +1,7 @@
 /**
- * Subtle procedural Web Audio synthesizer for realistic comic-paper page turning.
- * Requires zero external audio assets and gracefully no-ops if muted or blocked.
+ * Audio engines for "The Legend of Maleu":
+ *  1. paperSound  — Subtle procedural Web Audio page-turn SFX (independently mutable)
+ *  2. bgmPlayer   — Seamless looping OST player with smooth fade-in/out & autoplay unlock
  */
 class PaperSoundEngine {
   constructor() {
@@ -34,7 +35,6 @@ class PaperSoundEngine {
       let b0 = 0;
       let b1 = 0;
       let b2 = 0;
-      // Soft pink-ish paper grain noise
       for (let i = 0; i < length; i++) {
         const white = Math.random() * 2 - 1;
         b0 = 0.99765 * b0 + white * 0.099046;
@@ -62,7 +62,6 @@ class PaperSoundEngine {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
-    // Bandpass sweep simulating paper lifting & settling
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.Q.setValueAtTime(isCover ? 1.1 : 1.6, t0);
@@ -85,4 +84,148 @@ class PaperSoundEngine {
   }
 }
 
+class BackgroundMusicPlayer {
+  constructor(src, targetVolume = 0.36) {
+    this.src = src;
+    this.targetVolume = targetVolume;
+    this.enabled = true;
+    this.audio = null;
+    this.fadeRaf = null;
+    this.awaitingGesture = false;
+    this._onChange = null;
+    this._unlockHandler = this._handleFirstGesture.bind(this);
+  }
+
+  init(onChange) {
+    this._onChange = onChange;
+    this.audio = new Audio(this.src);
+    this.audio.loop = true;
+    this.audio.preload = 'auto';
+    this.audio.volume = 0;
+
+    this.audio.addEventListener('play', () => this._emit());
+    this.audio.addEventListener('pause', () => this._emit());
+
+    // Attempt immediate autoplay; if blocked by browser policy, smoothly start on first interaction
+    this._attemptPlay();
+  }
+
+  isEnabled() {
+    return this.enabled;
+  }
+
+  isPlaying() {
+    return Boolean(this.audio && !this.audio.paused && this.enabled);
+  }
+
+  setEnabled(next) {
+    this.enabled = Boolean(next);
+    if (!this.audio) {
+      this._emit();
+      return;
+    }
+
+    if (this.enabled) {
+      this._removeGestureListeners();
+      this._attemptPlay();
+    } else {
+      this._removeGestureListeners();
+      this.awaitingGesture = false;
+      this._fadeTo(0, 220, () => {
+        if (!this.enabled && this.audio) {
+          this.audio.pause();
+        }
+      });
+    }
+    this._emit();
+  }
+
+  toggle() {
+    this.setEnabled(!this.enabled);
+    return this.enabled;
+  }
+
+  _attemptPlay() {
+    if (!this.audio || !this.enabled) return;
+    const playPromise = this.audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          this.awaitingGesture = false;
+          this._removeGestureListeners();
+          this._fadeTo(this.targetVolume, 650);
+          this._emit();
+        })
+        .catch(() => {
+          // Browser blocked unmuted autoplay until first user gesture
+          if (this.enabled) {
+            this.awaitingGesture = true;
+            this._addGestureListeners();
+            this._emit();
+          }
+        });
+    } else {
+      this._fadeTo(this.targetVolume, 650);
+      this._emit();
+    }
+  }
+
+  _handleFirstGesture(ev) {
+    // Ignore if the user's very first click was directly on the Music mute toggle
+    if (ev?.target?.closest?.('#btn-music')) return;
+    if (!this.enabled) {
+      this._removeGestureListeners();
+      return;
+    }
+    this._removeGestureListeners();
+    this._attemptPlay();
+  }
+
+  _addGestureListeners() {
+    window.addEventListener('pointerdown', this._unlockHandler, { capture: true });
+    window.addEventListener('keydown', this._unlockHandler, { capture: true });
+  }
+
+  _removeGestureListeners() {
+    window.removeEventListener('pointerdown', this._unlockHandler, { capture: true });
+    window.removeEventListener('keydown', this._unlockHandler, { capture: true });
+  }
+
+  _fadeTo(targetVol, durationMs, onDone) {
+    if (!this.audio) return;
+    if (this.fadeRaf) cancelAnimationFrame(this.fadeRaf);
+
+    const startVol = this.audio.volume;
+    const delta = targetVol - startVol;
+    if (Math.abs(delta) < 0.005 || durationMs <= 0) {
+      this.audio.volume = targetVol;
+      onDone?.();
+      return;
+    }
+
+    const tStart = performance.now();
+    const step = (now) => {
+      if (!this.audio) return;
+      const progress = Math.min(1, (now - tStart) / durationMs);
+      this.audio.volume = Math.max(0, Math.min(1, startVol + delta * progress));
+      if (progress < 1) {
+        this.fadeRaf = requestAnimationFrame(step);
+      } else {
+        this.fadeRaf = null;
+        onDone?.();
+      }
+    };
+    this.fadeRaf = requestAnimationFrame(step);
+  }
+
+  _emit() {
+    this._onChange?.({
+      enabled: this.enabled,
+      playing: this.isPlaying(),
+      awaitingGesture: this.awaitingGesture,
+    });
+  }
+}
+
 export const paperSound = new PaperSoundEngine();
+export const bgmPlayer = new BackgroundMusicPlayer('./ost.mp3', 0.36);

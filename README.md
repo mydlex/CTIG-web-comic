@@ -8,7 +8,7 @@ An interactive web comic reader built with Vite and `page-flip` featuring realis
 - **Book Layout** — Opens from a centered single-sided Front Cover into two-page spreads (preserving double-page artwork such as *The Realm of Maleu* map spread) and closes cleanly onto the Back Cover.
 - **Chapter Menu & Page Grid** — Jump directly to any chapter or individual page with live reading progress tracking.
 - **Full PDF Download** — Download the complete original comic (`Comic1.pdf`) directly from the reader.
-- **Reader Controls** — Zoom & pan (`100%`–`220%`), fullscreen mode, toggleable paper-turn sound effects, and keyboard navigation (`←` / `→`, `Home`, `End`, `C` for chapters, `F` for fullscreen, `+` / `-` / `0` for zoom, `M` to mute).
+- **Reader Controls** — Zoom & pan (`100%`–`220%`), fullscreen mode, looping background music (`B`) and page-turn SFX (`M`) with independent mute buttons, and keyboard navigation (`←` / `→`, `Home`, `End`, `C` for chapters, `F` for fullscreen, `+` / `-` / `0` for zoom).
 - **Lightweight Static Hosting** — Compiles to static assets served by `nginx:1.27-alpine` (~5–10 MB RAM), suitable for low-power devices including the **Raspberry Pi 2B (`linux/arm/v7`)**.
 
 ---
@@ -173,11 +173,13 @@ In **Cloudflare Zero Trust → Networks → Tunnels → Your Tunnel → Public H
 │   ├── pages/               # Optimized high-resolution comic pages
 │   └── thumbs/              # Page & chapter menu thumbnails
 ├── src/
-│   ├── audio.js             # Procedural Web Audio paper-turn sound
+│   ├── assets/
+│   │   ├── Comic1.pdf       # Original downloadable PDF
+│   │   └── *.mp3            # Looping background soundtrack (OST)
+│   ├── audio.js             # Looping OST player & Web Audio page-turn SFX
 │   ├── chapters.js          # Spread mapping & chapter metadata
 │   ├── main.js              # PageFlip controller, zoom/pan, keyboard shortcuts
 │   └── styles.css           # Theme, book layout, and responsive styles
-├── Comic1.pdf               # Original downloadable PDF
 ├── Dockerfile               # Multi-stage BuildKit + nginx:alpine image
 ├── nginx.conf               # Static hosting & caching configuration
 ├── docker-compose.yml       # Ready-to-run Compose service
