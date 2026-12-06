@@ -2,8 +2,9 @@
  * Audio engines for "The Legend of Maleu":
  *  1. paperSound  — Procedural Web Audio page-turn SFX (reliably unlocked on first gesture,
  *                   never swallowed when AudioContext is resuming)
- *  2. bgmPlayer   — Seamless looping OST player with live volume slider support, smooth
- *                   fade-in/out, and automatic autoplay unlock on first user interaction
+ *  2. bgmPlayer   — Seamless looping OST player that attempts immediate playback on page load
+ *                   and, when blocked by browser autoplay policy, pre-buffers muted and unmutes
+ *                   instantly on the very first click/tap/keypress.
  */
 class PaperSoundEngine {
   constructor() {
@@ -12,16 +13,22 @@ class PaperSoundEngine {
     this.noiseBuffer = null;
     this.lastPlayedAt = 0;
 
-    // Pre-unlock Web Audio on the very first user gesture so manual clicks/drags play immediately
     const unlock = () => {
       this._ensureContext();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
       if (this.ctx && this.ctx.state === 'running') {
         window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('click', unlock, true);
+        window.removeEventListener('touchend', unlock, true);
         window.removeEventListener('keydown', unlock, true);
       }
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+      window.addEventListener('click', unlock, { capture: true, passive: true });
+      window.addEventListener('touchend', unlock, { capture: true, passive: true });
       window.addEventListener('keydown', unlock, { capture: true, passive: true });
     }
   }
@@ -110,6 +117,8 @@ class PaperSoundEngine {
   }
 }
 
+const UNLOCK_EVENTS = ['click', 'pointerup', 'touchend', 'keydown'];
+
 class BackgroundMusicPlayer {
   constructor(src, initialVolume = 0.36) {
     this.src = src;
@@ -119,6 +128,7 @@ class BackgroundMusicPlayer {
     this.audio = null;
     this.fadeRaf = null;
     this.awaitingGesture = false;
+    this._listenersAttached = false;
     this._onChange = null;
     this._unlockHandler = this._handleFirstGesture.bind(this);
   }
@@ -127,13 +137,28 @@ class BackgroundMusicPlayer {
     this._onChange = onChange;
     this.audio = new Audio(this.src);
     this.audio.loop = true;
+    this.audio.autoplay = true;
     this.audio.preload = 'auto';
-    this.audio.volume = 0;
+    this.audio.setAttribute('playsinline', '');
+    this.audio.muted = false;
+    this.audio.volume = this.targetVolume;
 
     this.audio.addEventListener('play', () => this._emit());
     this.audio.addEventListener('pause', () => this._emit());
 
-    this._attemptPlay();
+    // Try playing immediately on init, and retry once on window load if still paused
+    this._attemptPlayOnLoad();
+    if (document.readyState !== 'complete') {
+      window.addEventListener(
+        'load',
+        () => {
+          if (this.enabled && !this.isPlaying()) {
+            this._attemptPlayOnLoad();
+          }
+        },
+        { once: true }
+      );
+    }
     this._emit();
   }
 
@@ -142,7 +167,7 @@ class BackgroundMusicPlayer {
   }
 
   isPlaying() {
-    return Boolean(this.audio && !this.audio.paused && this.isEnabled());
+    return Boolean(this.audio && !this.audio.paused && !this.audio.muted && this.isEnabled());
   }
 
   getVolume() {
@@ -165,6 +190,7 @@ class BackgroundMusicPlayer {
       this.awaitingGesture = false;
       if (this.audio) {
         this.audio.volume = 0;
+        this.audio.muted = true;
         this.audio.pause();
       }
       this._emit();
@@ -177,11 +203,10 @@ class BackgroundMusicPlayer {
     this.enabled = true;
 
     if (this.audio) {
-      if (wasDisabled || this.audio.paused) {
-        this.audio.volume = clamped;
-        this._attemptPlay(true);
-      } else {
-        this.audio.volume = clamped;
+      this.audio.muted = false;
+      this.audio.volume = clamped;
+      if (wasDisabled || this.audio.paused || this.awaitingGesture) {
+        this._playUnmuted(true);
       }
     }
     this._emit();
@@ -200,8 +225,8 @@ class BackgroundMusicPlayer {
     }
 
     if (this.enabled) {
-      this._removeGestureListeners();
-      this._attemptPlay(false);
+      this.audio.muted = false;
+      this._playUnmuted(false);
     } else {
       this._removeGestureListeners();
       this.awaitingGesture = false;
@@ -219,31 +244,78 @@ class BackgroundMusicPlayer {
     return this.isEnabled();
   }
 
-  _attemptPlay(instantVolume = false) {
+  /**
+   * Attempts immediate unmuted playback on page load.
+   * If blocked by browser autoplay policy, starts muted playback immediately (so audio is
+   * already buffered & running) and unmutes on the very first click/tap/keypress.
+   */
+  _attemptPlayOnLoad() {
     if (!this.audio || !this.enabled) return;
-    const playPromise = this.audio.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => {
-          this.awaitingGesture = false;
-          this._removeGestureListeners();
-          if (instantVolume) {
-            this.audio.volume = this.targetVolume;
-          } else {
-            this._fadeTo(this.targetVolume, 600);
-          }
-          this._emit();
-        })
-        .catch(() => {
-          if (this.enabled) {
-            this.awaitingGesture = true;
-            this._addGestureListeners();
-            this._emit();
-          }
-        });
+
+    this.audio.muted = false;
+    this.audio.volume = this.targetVolume;
+    const p = this.audio.play();
+
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this.awaitingGesture = false;
+        this._removeGestureListeners();
+        this._emit();
+      }).catch(() => {
+        if (!this.enabled || !this.audio) return;
+        this.awaitingGesture = true;
+        this._addGestureListeners();
+
+        // Pre-start muted (allowed by browsers) so the first interaction unmutes instantaneously
+        this.audio.muted = true;
+        this.audio.volume = 0;
+        const mutedPromise = this.audio.play();
+        if (mutedPromise && typeof mutedPromise.catch === 'function') {
+          mutedPromise.catch(() => {});
+        }
+        this._emit();
+      });
     } else {
+      this.awaitingGesture = false;
+      this._removeGestureListeners();
+      this._emit();
+    }
+  }
+
+  _playUnmuted(instantVolume = false) {
+    if (!this.audio || !this.enabled) return;
+
+    this.audio.muted = false;
+    if (instantVolume) {
+      this.audio.volume = this.targetVolume;
+    } else if (this.audio.paused || this.audio.volume === 0) {
+      this.audio.volume = 0.01;
+    }
+
+    const p = this.audio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this.awaitingGesture = false;
+        this._removeGestureListeners();
+        if (instantVolume) {
+          this.audio.volume = this.targetVolume;
+        } else {
+          this._fadeTo(this.targetVolume, 400);
+        }
+        this._emit();
+      }).catch(() => {
+        // Keep listeners attached until a browser-accepted activation event succeeds
+        if (this.enabled) {
+          this.awaitingGesture = true;
+          this._addGestureListeners();
+          this._emit();
+        }
+      });
+    } else {
+      this.awaitingGesture = false;
+      this._removeGestureListeners();
       if (instantVolume) this.audio.volume = this.targetVolume;
-      else this._fadeTo(this.targetVolume, 600);
+      else this._fadeTo(this.targetVolume, 400);
       this._emit();
     }
   }
@@ -254,18 +326,25 @@ class BackgroundMusicPlayer {
       this._removeGestureListeners();
       return;
     }
-    this._removeGestureListeners();
-    this._attemptPlay(false);
+    // Unmute & start playback directly inside the user activation event;
+    // listeners are only removed inside .then() once playback actually succeeds!
+    this._playUnmuted(false);
   }
 
   _addGestureListeners() {
-    window.addEventListener('pointerdown', this._unlockHandler, { capture: true });
-    window.addEventListener('keydown', this._unlockHandler, { capture: true });
+    if (this._listenersAttached) return;
+    this._listenersAttached = true;
+    for (const evt of UNLOCK_EVENTS) {
+      window.addEventListener(evt, this._unlockHandler, { capture: true, passive: true });
+    }
   }
 
   _removeGestureListeners() {
-    window.removeEventListener('pointerdown', this._unlockHandler, { capture: true });
-    window.removeEventListener('keydown', this._unlockHandler, { capture: true });
+    if (!this._listenersAttached) return;
+    this._listenersAttached = false;
+    for (const evt of UNLOCK_EVENTS) {
+      window.removeEventListener(evt, this._unlockHandler, { capture: true });
+    }
   }
 
   _fadeTo(targetVol, durationMs, onDone) {
